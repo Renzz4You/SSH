@@ -1,132 +1,164 @@
 #!/bin/bash
 
-# Warna Terminal
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-CYAN='\033[0;36m'
-NC='\033[0m'
+# Warna Vibrant / RGB ANSI
+RED='\033[1;31m'
+ORANGE='\033[1;33m'
+YELLOW='\033[1;93m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+PURPLE='\033[1;35m'
+NC='\033[0m' # No Color
 
 clear
-echo -e "${CYAN}"
-cat << "EOF"
-███████╗███████╗██╗  ██╗    ██╗  ██╗███╗   ██╗██╗      ██████╗  ██████╗██╗  ██╗
-██╔════╝██╔════╝██║  ██║    ██║  ██║████╗  ██║██║     ██╔═══██╗██╔════╝██║  ██╗
-███████╗███████╗███████║    ██║  ██║██╔██╗ ██║██║     ██║   ██║██║     █████╔╝
-╚════██║╚════██║██╔══██║    ██║  ██║██║╚██╗██║██║     ██║   ██║██║     ██╔═██╗
-███████║███████║██║  ██║    ╚█████╔╝██║ ╚████║███████╗╚██████╔╝╚██████╗██║  ██╗
-╚══════╝╚══════╝╚═╝  ╚═╝     ╚════╝ ╚═╝  ╚═══╝╚══════╝ ╚═════╝  ╚═════╝╚═╝  ╚═╝
-                    [ TOTAL UNLOCK & SSH SETUP ]
-EOF
-echo -e "${NC}"
 
-# 1. Cek Hak Akses Root
+# ASCII ART HEADER: SSH UNLOCK (BERWARNA GRADASI)
+echo -e "${RED}  ____ ____  _   _   _   _ _  _ _     ___   ____ _  __${NC}"
+echo -e "${ORANGE} / ___/ ___|| | | | | | | | \\| | |   / _ \\ / ___| |/ /${NC}"
+echo -e "${YELLOW} \\___ \\___ \\| |_| | | | | | . \` | |  | | | | |   | ' / ${NC}"
+echo -e "${GREEN}  ___) |__) |  _  | | |_| | |\\  | |__| |_| | |___| . \\ ${NC}"
+echo -e "${CYAN} |____/____/|_| |_|  \\___/|_| \\_|_____\\___/ \\____|_|\\_\\${NC}"
+echo -e "${PURPLE}========================================================${NC}"
+echo -e "${YELLOW}           SSH TAHAP MAX UNLOCKER (FULL POWER)          ${NC}"
+echo -e "${PURPLE}========================================================${NC}\n"
+
+# 1. Cek Privilege Root
 if [ "$EUID" -ne 0 ]; then
-  echo -e "${RED}[!] Error: Script ini wajib dijalankan sebagai ROOT / SUDO!${NC}"
+  echo -e "${RED}[ERROR] Script ini wajib dijalankan dengan 'sudo' atau 'root'!${NC}"
   exit 1
 fi
 
-# 2. Custom Password Root
-echo -e "${YELLOW}[1/5] KONFIGURASI PASSWORD ROOT${NC}"
-read -sp "[?] Masukkan Password Root Baru: " NEW_PASS
-echo ""
-if [ -n "$NEW_PASS" ]; then
-    echo "root:$NEW_PASS" | chpasswd
-    echo -e "${GREEN}[+] Password root berhasil diubah!${NC}"
+TARGET_USER=${SUDO_USER:-$USER}
+
+# 2. Pengaturan Port SSH
+echo -e "${CYAN}[?] Pilih Pengaturan Port SSH:${NC}"
+echo -e "  1) Pakai Port 22 SAJA"
+echo -e "  2) Pakai Port Custom SAJA (Misal: 2222)"
+echo -e "  3) Pakai DUA PORT Sekaligus (Port 22 DAN Port Custom)"
+read -p "[+] Pilih opsi (1/2/3) [default: 3]: " PORT_OPTION
+PORT_OPTION=${PORT_OPTION:-3}
+
+if [ "$PORT_OPTION" == "1" ]; then
+    SSH_PORTS="Port 22"
+    FW_PORTS="22"
+elif [ "$PORT_OPTION" == "2" ]; then
+    read -p "[+] Masukkan Port SSH Baru [default: 2222]: " NEW_PORT
+    NEW_PORT=${NEW_PORT:-2222}
+    SSH_PORTS="Port $NEW_PORT"
+    FW_PORTS="$NEW_PORT"
 else
-    echo -e "${RED}[!] Password kosong, melewati penggantian password.${NC}"
+    read -p "[+] Masukkan Port Custom Tambahan [default: 2222]: " NEW_PORT
+    NEW_PORT=${NEW_PORT:-2222}
+    SSH_PORTS="Port 22\nPort $NEW_PORT"
+    FW_PORTS="22 $NEW_PORT"
 fi
 
-# 3. Disable SELinux (Biang kerok RHEL/CentOS/Alma)
-if command -v setenforce > /dev/null 2>&1; then
-    setenforce 0 2>/dev/null
-    sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config 2>/dev/null
-    echo -e "${GREEN}[+] SELinux dinonaktifkan (Permissive/Disabled).${NC}"
+# 3. Set Password User
+echo -e "\n${CYAN}[+] Set password baru untuk user '${TARGET_USER}':${NC}"
+passwd "$TARGET_USER"
+if [ $? -ne 0 ]; then
+    echo -e "${RED}[-] Gagal mengubah password! Script dibatalkan.${NC}"
+    exit 1
 fi
 
-# 4. Flush & Disable Semua Firewall (UFW, Firewalld, IPTables, IP6Tables)
-echo -e "\n${YELLOW}[2/5] UNLOCK SEMUA FIREWALL & PORT${NC}"
-
-if command -v ufw > /dev/null 2>&1; then
-    ufw disable > /dev/null 2>&1
-    echo -e "${GREEN}[+] UFW Firewall dinonaktifkan.${NC}"
+# Set Password Root jika target user bukan root
+if [ "$TARGET_USER" != "root" ]; then
+    read -p "[?] Set password untuk user 'root' sekalian? (y/n) [default: y]: " ALLOW_ROOT
+    ALLOW_ROOT=${ALLOW_ROOT:-y}
+    if [[ "$ALLOW_ROOT" =~ ^[Yy]$ ]]; then
+        echo -e "${CYAN}[+] Set password untuk 'root':${NC}"
+        passwd root
+    fi
 fi
 
-if systemctl is-active --quiet firewalld 2>/dev/null; then
-    systemctl stop firewalld 2>/dev/null
-    systemctl disable firewalld 2>/dev/null
-    echo -e "${GREEN}[+] Firewalld dinonaktifkan.${NC}"
+echo -e "\n${CYAN}[*] Membersihkan pengunci bawaan VPS/Cloud-Init...${NC}"
+if [ -d "/etc/ssh/sshd_config.d" ]; then
+    for f in /etc/ssh/sshd_config.d/*.conf; do
+        if [ -f "$f" ]; then
+            sed -i 's/PasswordAuthentication no/PasswordAuthentication yes/g' "$f"
+            sed -i 's/PermitRootLogin no/PermitRootLogin yes/g' "$f"
+            sed -i 's/PermitRootLogin prohibit-password/PermitRootLogin yes/g' "$f"
+        fi
+    done
 fi
 
-# Reset Total IPTables & IP6Tables
-if command -v iptables > /dev/null 2>&1; then
-    iptables -F && iptables -X && iptables -t nat -F && iptables -t nat -X && iptables -t mangle -F && iptables -t mangle -X
-    iptables -P INPUT ACCEPT
-    iptables -P FORWARD ACCEPT
-    iptables -P OUTPUT ACCEPT
-fi
+echo -e "${CYAN}[*] Mengaplikasikan Konfigurasi MAX SSH...${NC}"
 
-if command -v ip6tables > /dev/null 2>&1; then
-    ip6tables -F && ip6tables -X && ip6tables -t nat -F && ip6tables -t nat -X && ip6tables -t mangle -F && ip6tables -t mangle -X
-    ip6tables -P INPUT ACCEPT
-    ip6tables -P FORWARD ACCEPT
-    ip6tables -P OUTPUT ACCEPT
-fi
-echo -e "${GREEN}[+] IPTables & IP6Tables di-flush. Semua Port 100% Terbuka!${NC}"
+# Backup config lama
+cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak_$(date +%Y%m%d_%H%M%S)
 
-# 5. Fix & Bypass Config SSH + Cloud-Init Override
-echo -e "\n${YELLOW}[3/5] UNLOCK SSH (ROOT + PASSWORD LOGIN)${NC}"
-
-# Hapus pengunci bawaan Cloud-Init (AWS/DigitalOcean/Hetzner)
-rm -f /etc/ssh/sshd_config.d/*cloud* 2>/dev/null
-rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf 2>/dev/null
-
-# Tulis override config prioritas paling tinggi
-mkdir -p /etc/ssh/sshd_config.d
-cat <<EOF > /etc/ssh/sshd_config.d/99-total-unlock.conf
-PermitRootLogin yes
+# Tulis konfigurasi custom dengan prioritas tertinggi
+mkdir -p /etc/ssh/sshd_config.d/
+cat <<EOF > /etc/ssh/sshd_config.d/99-max-unlock.conf
+$(echo -e "$SSH_PORTS")
 PasswordAuthentication yes
-PubkeyAuthentication yes
 KbdInteractiveAuthentication yes
 ChallengeResponseAuthentication yes
+PermitRootLogin yes
+PubkeyAuthentication yes
+MaxAuthTries 100
+UseDNS no
+GSSAPIAuthentication no
+ClientAliveInterval 60
+ClientAliveCountMax 120
 UsePAM yes
 EOF
 
-# Update file utama /etc/ssh/sshd_config
-sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
-sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
-sed -i 's/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
-sed -i 's/^#*UsePAM.*/UsePAM yes/' /etc/ssh/sshd_config
+# Update file sshd_config utama
+sed -i "s/^#\?PasswordAuthentication .*/PasswordAuthentication yes/" /etc/ssh/sshd_config
+sed -i "s/^#\?PermitRootLogin .*/PermitRootLogin yes/" /etc/ssh/sshd_config
+sed -i "s/^#\?MaxAuthTries .*/MaxAuthTries 100/" /etc/ssh/sshd_config
+sed -i "s/^#\?UseDNS .*/UseDNS no/" /etc/ssh/sshd_config
 
-# Restart Service SSH (Mencakup berbagai distro)
-systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart 2>/dev/null || service sshd restart 2>/dev/null
-echo -e "${GREEN}[+] Service SSH di-restart. Root Login & Password Auth Aktif!${NC}"
+# Fix khusus Ubuntu 24.04 (Switch ssh.socket ke ssh.service)
+if systemctl is-active --quiet ssh.socket 2>/dev/null; then
+    echo -e "${CYAN}[+] Menyesuaikan SSH Socket di Ubuntu 24.04...${NC}"
+    systemctl disable --now ssh.socket >/dev/null 2>&1
+    systemctl enable --now ssh.service >/dev/null 2>&1
+fi
 
-# 6. Generate SSH Public Key Pair
-echo -e "\n${YELLOW}[4/5] GENERATE SSH KEY PAIR (Ed25519)${NC}"
-mkdir -p ~/.ssh
-chmod 700 ~/.ssh
+# Buka Firewall (UFW & Firewalld)
+for port in $FW_PORTS; do
+    if command -v ufw > /dev/null && ufw status | grep -q "active"; then
+        echo -e "${CYAN}[+] Membuka port $port di UFW...${NC}"
+        ufw allow "$port"/tcp >/dev/null 2>&1
+    fi
 
-KEY_PATH="$HOME/.ssh/id_ed25519"
-rm -f "$KEY_PATH" "$KEY_PATH.pub"
+    if command -v firewall-cmd > /dev/null && firewall-cmd --state | grep -q "running"; then
+        echo -e "${CYAN}[+] Membuka port $port di Firewalld...${NC}"
+        firewall-cmd --permanent --add-port="$port"/tcp >/dev/null 2>&1
+    fi
+done
 
-# Generate Key ed25519
-ssh-keygen -t ed25519 -f "$KEY_PATH" -N "" -q -C "vps-root-key"
+if command -v firewall-cmd > /dev/null && firewall-cmd --state | grep -q "running"; then
+    firewall-cmd --reload >/dev/null 2>&1
+fi
 
-# Injeksi ke authorized_keys
-cat "${KEY_PATH}.pub" >> ~/.ssh/authorized_keys
-chmod 600 ~/.ssh/authorized_keys
-sort -u ~/.ssh/authorized_keys -o ~/.ssh/authorized_keys
-
-# Simpan ke file public_key.txt
-cp "${KEY_PATH}.pub" ./public_key.txt
-
-echo -e "\n${CYAN}====================================================${NC}"
-echo -e "${GREEN}[V] PROSES UNLOCK SELESAI SEPENUHNYA!${NC}"
-echo -e "${CYAN}====================================================${NC}"
-echo -e "${YELLOW}File Public Key : ${NC}./public_key.txt"
-echo -e "${YELLOW}Isi Public Key  :${NC}"
-echo -e "${CYAN}"
-cat ./public_key.txt
-echo -e "${NC}"
-echo -e "${CYAN}====================================================${NC}"
+# Test Sintaks & Restart Service
+if sshd -t; then
+    systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null
+    
+    echo -e "\n${GREEN}"
+    echo -e "  _  _ _  _ _    ___   ____ _  __ _____ ___  "
+    echo -e " | || | \\| | |  / _ \\ / ___| |/ /| ____|  _ \\ "
+    echo -e " | || | . \` | | | | | | |   | ' < |  _| | | | |"
+    echo -e " |____|_|\\_|___|\\___/ \\____|_|\\_\\|____|_| |_| UNLOCKED!"
+    echo -e "${NC}"
+    echo -e "${GREEN}==================================================${NC}"
+    echo -e " Status SSH          : ${GREEN}TAHAP MAX UNLOCKED${NC}"
+    echo -e " Port Aktif          : ${YELLOW}$FW_PORTS${NC}"
+    echo -e " Password Auth       : ${GREEN}ENABLED${NC}"
+    echo -e " Root Login          : ${GREEN}ENABLED${NC}"
+    echo -e " Fast Login (No DNS) : ${GREEN}ENABLED${NC}"
+    echo -e " Anti Disconnect     : ${GREEN}ENABLED${NC}"
+    echo -e "${GREEN}==================================================${NC}"
+    echo -e "${YELLOW}PERINGATAN: JANGAN tutup terminal ini dulu!${NC}"
+    echo -e "Buka tab terminal / PuTTY baru dan tes login:"
+    for port in $FW_PORTS; do
+        echo -e "  ${CYAN}ssh -p $port $TARGET_USER@<IP_SERVER>${NC}"
+    done
+    echo ""
+else
+    echo -e "${RED}[-] Terjadi kesalahan sintaks SSH! Mengembalikan backup...${NC}"
+    rm -f /etc/ssh/sshd_config.d/99-max-unlock.conf
+    exit 1
+fi
